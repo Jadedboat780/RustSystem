@@ -1,4 +1,10 @@
-use crate::{allocator, console::WRITER, interrupts, logger, print};
+use crate::{
+    allocator,
+    console::WRITER,
+    interrupts, keyboard, logger,
+    memory::{self, Memory},
+    print, thread,
+};
 use bootloader_api::{BootInfo, BootloaderConfig, config::Mapping};
 use kernel_lib::{
     gdt,
@@ -6,7 +12,7 @@ use kernel_lib::{
     pit, serial, time,
 };
 use log::LevelFilter;
-use x86_64::{VirtAddr, structures::paging::OffsetPageTable};
+use x86_64::VirtAddr;
 
 pub const BOOTLOADER_CONFIG: BootloaderConfig = {
     let mut config = BootloaderConfig::new_default();
@@ -15,8 +21,7 @@ pub const BOOTLOADER_CONFIG: BootloaderConfig = {
 };
 
 pub struct Kernel {
-    mapper: OffsetPageTable<'static>,
-    frame_allocator: BootInfoFrameAllocator,
+    _private: (),
 }
 
 impl Kernel {
@@ -47,23 +52,23 @@ impl Kernel {
             log::warn!("Failed to unmap the double fault stack guard page: {error:?}");
         }
         allocator::init_heap(&mut mapper, &mut frame_allocator).expect("Heap initialization failed");
+        memory::init(Memory {
+            mapper,
+            frames: frame_allocator,
+        });
+        thread::init();
 
         x86_64::instructions::interrupts::enable();
 
-        Self { mapper, frame_allocator }
-    }
-
-    pub fn mapper(&mut self) -> &mut OffsetPageTable<'static> {
-        &mut self.mapper
-    }
-
-    pub fn frame_allocator(&mut self) -> &mut BootInfoFrameAllocator {
-        &mut self.frame_allocator
+        Self { _private: () }
     }
 
     pub fn run(self) -> ! {
         print!("{}$ ", time::now());
-        hlt_loop();
+        loop {
+            keyboard::process_input();
+            thread::idle();
+        }
     }
 }
 

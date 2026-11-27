@@ -14,9 +14,11 @@ pub mod interrupts;
 pub mod kernel;
 pub mod keyboard;
 pub mod logger;
+pub mod memory;
 pub mod qemu;
 pub mod syscalls;
 pub mod testing;
+pub mod thread;
 
 pub use console::WRITER;
 pub use kernel::{BOOTLOADER_CONFIG, Kernel, hlt_loop};
