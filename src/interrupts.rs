@@ -1,6 +1,6 @@
 use super::hlt_loop;
 use crate::{
-    keyboard::{handle_serial_byte, print_scancode},
+    keyboard::{self, Input},
     println,
     syscalls::syscall_entry,
 };
@@ -90,7 +90,7 @@ extern "x86-interrupt" fn keyboard_interrupt_handler(_stack_frame: InterruptStac
 
     let mut port = Port::new(0x60);
     let scancode = unsafe { port.read() };
-    print_scancode(scancode);
+    keyboard::push_input(Input::Scancode(scancode));
 
     unsafe {
         PICS.lock().notify_end_of_interrupt(InterruptIndex::Keyboard.as_u8());
@@ -99,7 +99,7 @@ extern "x86-interrupt" fn keyboard_interrupt_handler(_stack_frame: InterruptStac
 
 extern "x86-interrupt" fn serial_interrupt_handler(_stack_frame: InterruptStackFrame) {
     while let Some(byte) = serial::read_byte() {
-        handle_serial_byte(byte);
+        keyboard::push_input(Input::Serial(byte));
     }
 
     unsafe {

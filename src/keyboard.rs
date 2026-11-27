@@ -4,7 +4,7 @@ use core::{
     ops::DerefMut,
     sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
-use kernel_lib::sync::IrqSpinLock;
+use kernel_lib::{ring_buffer::RingBuffer, sync::IrqSpinLock};
 
 const ENTER: u8 = 0x1C;
 const BACKSPACE: u8 = 0x0E;
@@ -14,7 +14,9 @@ const CAPS_LOCK: u8 = 0x3A;
 const RELEASE: u8 = 0x80;
 const EXTENDED: u8 = 0xE0;
 const KEYPAD_SLASH: u8 = 0x35;
+const INPUT_CAPACITY: usize = 128;
 
+static INPUT: IrqSpinLock<RingBuffer<Input, INPUT_CAPACITY>> = IrqSpinLock::new(RingBuffer::new());
 static LINE_BUFFER: IrqSpinLock<String> = IrqSpinLock::new(String::new());
 static LEFT_SHIFT_HELD: AtomicBool = AtomicBool::new(false);
 static RIGHT_SHIFT_HELD: AtomicBool = AtomicBool::new(false);
@@ -23,6 +25,12 @@ static CAPS_LOCK_ON: AtomicBool = AtomicBool::new(false);
 static WAITING_FOR_ENTER: AtomicBool = AtomicBool::new(false);
 static LAST_WAS_CARRIAGE_RETURN: AtomicBool = AtomicBool::new(false);
 static EXTENDED_PENDING: AtomicBool = AtomicBool::new(false);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    Scancode(u8),
+    Serial(u8),
+}
 
 enum Key {
     Char(char),
@@ -207,10 +215,27 @@ fn handle_key(key: Key) {
     }
 }
 
+pub fn push_input(input: Input) {
+    let _ = INPUT.lock().push(input);
+}
+
+pub fn process_input() {
+    loop {
+        let Some(input) = INPUT.lock().pop() else { break };
+        match input {
+            Input::Scancode(scancode) => print_scancode(scancode),
+            Input::Serial(byte) => handle_serial_byte(byte),
+        }
+    }
+}
+
 pub fn wait_for_enter() {
     WAITING_FOR_ENTER.store(true, Relaxed);
     while WAITING_FOR_ENTER.load(Relaxed) {
-        x86_64::instructions::hlt();
+        process_input();
+        if WAITING_FOR_ENTER.load(Relaxed) {
+            crate::thread::idle();
+        }
     }
 }
 
@@ -236,5 +261,21 @@ fn test_serial_line_editing() {
     handle_serial_byte(0x1B);
     handle_serial_byte(0xC3);
     assert_eq!(LINE_BUFFER.lock().as_str(), "ad");
+    LINE_BUFFER.lock().clear();
+}
+
+#[test_case]
+fn test_input_queue() {
+    LINE_BUFFER.lock().clear();
+    INPUT.lock().clear();
+    for &scancode in &[0x23, 0x17] {
+        push_input(Input::Scancode(scancode));
+    }
+    push_input(Input::Serial(b'!'));
+    assert_eq!(LINE_BUFFER.lock().as_str(), "");
+
+    process_input();
+    assert_eq!(LINE_BUFFER.lock().as_str(), "hi!");
+    assert!(INPUT.lock().is_empty());
     LINE_BUFFER.lock().clear();
 }
