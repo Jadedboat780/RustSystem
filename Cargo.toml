@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
-members = [
-    "kernel-lib",
-]
+members = ["kernel-lib"]
 exclude = ["boot"]
 
 [workspace.package]
@@ -23,7 +21,7 @@ missing_safety_doc = "allow"
 
 [package]
 name = "rust-system"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 
 [dependencies]
@@ -51,4 +49,8 @@ harness = false
 
 [[test]]
 name = "guard_page"
+harness = false
+
+[[test]]
+name = "thread_stack_guard"
 harness = false
