@@ -4,8 +4,15 @@ use core::{
     marker::PhantomData,
     mem::ManuallyDrop,
     ops::{Deref, DerefMut},
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 use x86_64::instructions::interrupts;
+
+static HELD: AtomicUsize = AtomicUsize::new(0);
+
+pub fn held_count() -> usize {
+    HELD.load(Relaxed)
+}
 
 pub struct IrqSpinLock<T> {
     inner: SpinLock<T>,
@@ -95,6 +102,7 @@ pub struct IrqGuard<'lock, T> {
 impl<'lock, T> IrqGuard<'lock, T> {
     #[inline]
     fn new(guard: Guard<'lock, T>, were_enabled: bool) -> Self {
+        HELD.fetch_add(1, Relaxed);
         Self {
             guard: ManuallyDrop::new(guard),
             were_enabled,
@@ -131,6 +139,7 @@ impl<T> Drop for IrqGuard<'_, T> {
     #[inline]
     fn drop(&mut self) {
         unsafe { ManuallyDrop::drop(&mut self.guard) };
+        HELD.fetch_sub(1, Relaxed);
         if self.were_enabled {
             interrupts::enable();
         }
